@@ -1,0 +1,41 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch: # Permet de lancer la compilation manuellement depuis GitHub
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+
+      - name: Générer le projet Xcode
+        run: xcodegen generate
+
+      - name: Compiler l'archive (sans signature)
+        run: |
+          xcodebuild archive \
+            -project MonFebus.xcodeproj \
+            -scheme MonFebus \
+            -configuration Release \
+            -archivePath build/MonFebus.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Créer le fichier .ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/MonFebus.xcarchive/Products/Applications/MonFebus.app Payload/
+          zip -r MonFebus.ipa Payload
+
+      - name: Exporter l'IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonFebus-IPA
+          path: MonFebus.ipa
