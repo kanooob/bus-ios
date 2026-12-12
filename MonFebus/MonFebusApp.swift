@@ -23,18 +23,6 @@ struct MonFebusApp: App {
             }
             .preferredColorScheme(colorScheme)
             .tint(IdelisThemeColors.primaryGreen)
-            .onOpenURL { url in
-                handleDeepLink(url)
-            }
-        }
-    }
-
-    private func handleDeepLink(_ url: URL) {
-        guard url.scheme == "monfebus" else { return }
-        if url.host == "stop", let stopId = url.pathComponents.dropFirst().first {
-            if let found = viewModel.allStops.first(where: { $0.stopId == stopId }) {
-                viewModel.selectStop(found)
-            }
         }
     }
 }

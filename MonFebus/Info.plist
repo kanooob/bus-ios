@@ -24,8 +24,6 @@
     <true/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Mon Fébus utilise votre position pour trouver l'arrêt Idelis le plus proche.</string>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Mon Fébus peut actualiser le widget selon l'arrêt le plus proche.</string>
     <key>UIAppFonts</key>
     <array>
         <string>exo_2.ttf</string>
@@ -38,15 +36,6 @@
         <string>UIInterfaceOrientationPortrait</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
-    </array>
-    <key>UIBackgroundModes</key>
-    <array>
-        <string>fetch</string>
-    </array>
-    <key>BGTaskSchedulerPermittedIdentifiers</key>
-    <array>
-        <string>com.kanooob.monfebus.trafficRefresh</string>
-        <string>com.kanooob.monfebus.gtfsSync</string>
     </array>
 </dict>
 </plist>

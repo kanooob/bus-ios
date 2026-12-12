@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import WidgetKit
 
 enum AppTab: String, CaseIterable, Identifiable {
     case departures = "Départs"
@@ -85,10 +84,8 @@ final class TransitBoardViewModel: ObservableObject {
     // Preferences mirrored for SwiftUI
     @Published var themeMode: ThemeMode
     @Published var inAppRefreshFrequency: InAppRefreshFrequency
-    @Published var widgetRefreshFrequency: WidgetRefreshFrequency
     @Published var gtfsSyncFrequency: GtfsSyncFrequency
     @Published var trafficRefreshFrequency: TrafficRefreshFrequency
-    @Published var trafficNotificationsEnabled: Bool
 
     private let repository = IdelisRepository.shared
     private let prefs = PreferencesManager.shared
@@ -106,10 +103,8 @@ final class TransitBoardViewModel: ObservableObject {
         let freq = prefs.inAppRefreshFrequency
         self.inAppRefreshFrequency = freq
         self.secondsUntilRefresh = freq.intervalSeconds
-        self.widgetRefreshFrequency = prefs.widgetRefreshFrequency
         self.gtfsSyncFrequency = prefs.gtfsSyncFrequency
         self.trafficRefreshFrequency = prefs.trafficRefreshFrequency
-        self.trafficNotificationsEnabled = prefs.trafficNotificationsEnabled
         self.activePeriod = repository.currentDefaultPeriod()
 
         if showWelcome {
@@ -322,10 +317,6 @@ final class TransitBoardViewModel: ObservableObject {
             let seen = prefs.seenTrafficAlertIds
             let newAlerts = alerts.filter { !seen.contains($0.id) }
             self.unreadTrafficAlertCount = newAlerts.count
-
-            if notifyIfNew && trafficNotificationsEnabled, let firstNew = newAlerts.first {
-                NotificationManager.shared.notifyTrafficAlert(firstNew)
-            }
             prefs.lastTrafficRefreshTimestamp = Date().timeIntervalSince1970
         } catch {
             self.trafficErrorMessage = error.localizedDescription
@@ -362,18 +353,6 @@ final class TransitBoardViewModel: ObservableObject {
         inAppRefreshFrequency = freq
         prefs.inAppRefreshFrequency = freq
         secondsUntilRefresh = freq.intervalSeconds
-    }
-
-    func updateWidgetRefresh(_ freq: WidgetRefreshFrequency) {
-        widgetRefreshFrequency = freq
-        prefs.widgetRefreshFrequency = freq
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    func setWidgetStop(_ stop: GtfsStop, useNearest: Bool = false) {
-        prefs.widgetSelectedStop = stop
-        prefs.widgetUseNearestStop = useNearest
-        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func syncGtfsNow() async {

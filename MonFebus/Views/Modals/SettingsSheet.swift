@@ -31,44 +31,6 @@ struct SettingsSheet: View {
                             Text(freq.label).tag(freq)
                         }
                     }
-
-                    Picker("Fréquence du widget", selection: Binding(
-                        get: { viewModel.widgetRefreshFrequency },
-                        set: { viewModel.updateWidgetRefresh($0) }
-                    )) {
-                        ForEach(WidgetRefreshFrequency.allCases) { freq in
-                            Text(freq.label).tag(freq)
-                        }
-                    }
-                }
-
-                Section("Widget écran d'accueil") {
-                    Toggle("Suivre l'arrêt le plus proche (GPS)", isOn: Binding(
-                        get: { PreferencesManager.shared.widgetUseNearestStop },
-                        set: { viewModel.setWidgetStop(PreferencesManager.shared.widgetSelectedStop, useNearest: $0) }
-                    ))
-
-                    Picker("Arrêt du widget", selection: Binding(
-                        get: { PreferencesManager.shared.widgetSelectedStop },
-                        set: { viewModel.setWidgetStop($0, useNearest: false) }
-                    )) {
-                        ForEach(viewModel.allStops) { stop in
-                            Text(stop.stopName).tag(stop)
-                        }
-                    }
-                }
-
-                Section("Notifications & Info Trafic") {
-                    Toggle("Alertes info trafic", isOn: Binding(
-                        get: { viewModel.trafficNotificationsEnabled },
-                        set: { enabled in
-                            viewModel.trafficNotificationsEnabled = enabled
-                            PreferencesManager.shared.trafficNotificationsEnabled = enabled
-                            if enabled {
-                                Task { _ = await NotificationManager.shared.requestAuthorization() }
-                            }
-                        }
-                    ))
                 }
 
                 Section("Base GTFS & Période") {

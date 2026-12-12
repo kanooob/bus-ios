@@ -35,8 +35,6 @@ targets:
     dependencies:
       - package: SwiftSoup
       - package: ZIPFoundation
-      - target: MonFebusWidget
-        embed: true
     info:
       path: MonFebus/Info.plist
       properties:
@@ -46,40 +44,6 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         NSLocationWhenInUseUsageDescription: "Mon Fébus utilise votre position pour trouver l'arrêt Idelis le plus proche."
-        NSLocationAlwaysAndWhenInUseUsageDescription: "Mon Fébus peut actualiser le widget selon l'arrêt le plus proche."
         UIAppFonts:
           - exo_2.ttf
           - ubuntu.ttf
-        BGTaskSchedulerPermittedIdentifiers:
-          - com.kanooob.monfebus.trafficRefresh
-          - com.kanooob.monfebus.gtfsSync
-        UIBackgroundModes:
-          - fetch
-    entitlements:
-      path: MonFebus/MonFebus.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.kanooob.monfebus
-
-  MonFebusWidget:
-    type: app-extension
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources:
-      - path: MonFebusWidget
-      - path: Shared
-    dependencies:
-      - package: SwiftSoup
-    info:
-      path: MonFebusWidget/Info.plist
-      properties:
-        CFBundleDisplayName: Prochains Bus Idelis
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    entitlements:
-      path: MonFebusWidget/MonFebusWidget.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.kanooob.monfebus
