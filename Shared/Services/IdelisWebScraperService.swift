@@ -23,6 +23,7 @@ final class IdelisWebScraperService {
     static let baseUrl = "https://www.idelis.fr/?type=777"
     static let idelisHost = "https://www.idelis.fr"
     static let idelisReferer = "https://www.idelis.fr/"
+    static let idelisOrigin = "https://www.idelis.fr"
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
 
     private let session: URLSession
@@ -32,8 +33,9 @@ final class IdelisWebScraperService {
             self.session = session
         } else {
             let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 10
-            config.timeoutIntervalForResource = 15
+            config.timeoutIntervalForRequest = 8
+            config.timeoutIntervalForResource = 12
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
             self.session = URLSession(configuration: config)
         }
     }
@@ -43,7 +45,7 @@ final class IdelisWebScraperService {
         return custom.isEmpty ? Self.baseUrl : custom
     }
 
-    // MARK: - Helpers
+    // MARK: - HTTP POST with Retry
 
     private func postForm(_ params: [(String, String)]) async throws -> String {
         guard let url = URL(string: effectiveUrl) else { throw IdelisNetworkError.invalidURL }
@@ -53,20 +55,36 @@ final class IdelisWebScraperService {
         request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.setValue(Self.idelisReferer, forHTTPHeaderField: "Referer")
+        request.setValue(Self.idelisOrigin, forHTTPHeaderField: "Origin")
         request.setValue("text/html, */*; q=0.01", forHTTPHeaderField: "Accept")
 
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=")
         let encoded = params.map { key, val in
-            let k = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-            let v = val.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? val
+            let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let v = val.addingPercentEncoding(withAllowedCharacters: allowed) ?? val
             return "\(k)=\(v)"
         }.joined(separator: "&")
         request.httpBody = encoded.data(using: .utf8)
 
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw IdelisNetworkError.httpError(http.statusCode)
+        var lastError: Error?
+        for attempt in 0...1 {
+            do {
+                let (data, response) = try await session.data(for: request)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw IdelisNetworkError.httpError(http.statusCode)
+                }
+                return String(data: data, encoding: .utf8) ?? ""
+            } catch let netErr as IdelisNetworkError {
+                throw netErr
+            } catch {
+                lastError = error
+                if attempt == 0 {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
         }
-        return String(data: data, encoding: .utf8) ?? ""
+        throw lastError ?? IdelisNetworkError.emptyResponse
     }
 
     private func looksLikeFullHtmlPage(_ html: String) -> Bool {
@@ -167,7 +185,7 @@ final class IdelisWebScraperService {
         return stops
     }
 
-    // MARK: - 2. Stop Monitoring
+    // MARK: - 2. Stop Monitoring (Exact Android parsing parity)
 
     func getStopMonitoring(poleName: String) async throws -> IdelisWebMonitoringResult {
         let trimmed = poleName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,7 +219,7 @@ final class IdelisWebScraperService {
         let isStopNotServed = containsNotServedText(fullDocText)
 
         var departures: [IdelisWebDeparture] = []
-        var notServedEntries: [NotServedEntry] = []
+        var rawNotServedEntries: [NotServedEntry] = []
 
         var groups = try doc.select(".ligne-group")
         if groups.isEmpty() {
@@ -223,15 +241,16 @@ final class IdelisWebScraperService {
             var currentDirection = ""
             var currentQuai: String?
             var isCurrentNotServed = false
+            var hasNotServedInDirection = false
             var notServedTimes: [String] = []
 
             func flushNotServed() {
-                if isCurrentNotServed || !notServedTimes.isEmpty {
+                if hasNotServedInDirection || !notServedTimes.isEmpty {
                     let cleanDir = cleanNotServedText(currentDirection)
-                    let formattedQuai = Self.extractQuaiLabel(currentQuai)
                     let dirDisplay = cleanDir.isEmpty ? "Direction non précisée" : cleanDir
+                    let formattedQuai = Self.extractQuaiLabel(currentQuai)
                     let finalDir = formattedQuai != nil ? "\(dirDisplay) (\(formattedQuai!))" : dirDisplay
-                    notServedEntries.append(NotServedEntry(
+                    rawNotServedEntries.append(NotServedEntry(
                         lineRef: lineRef,
                         lineName: lineName,
                         linePictoUrl: pictoSrc,
@@ -240,20 +259,26 @@ final class IdelisWebScraperService {
                         times: Array(Set(notServedTimes)).sorted()
                     ))
                 }
-                isCurrentNotServed = false
+                hasNotServedInDirection = false
                 notServedTimes.removeAll()
             }
 
-            var rows = try group.select(".row").array()
+            // Parité exacte Android : priorité aux .row enfants directs
+            var rows = group.children().array().flatMap { child -> [Element] in
+                if child.hasClass("row") { return [child] }
+                return (try? child.select(".row").array()) ?? []
+            }
             if rows.isEmpty {
                 rows = try group.select(".stop-monitoring-row, .direction-row, .horaires-row, li").array()
+                    .filter { $0 !== group }
             }
             if rows.isEmpty {
                 rows = group.children().array()
             }
 
             for row in rows {
-                let dirSpan = try row.select("span.text-black-50, .direction, .stop-direction, [class*='direction']").first()
+                let dirSpan = try row.select("span.text-black-50").first()
+                    ?? row.select(".direction, .stop-direction, [class*='direction']").first()
                 let timeBoxes = try row.select(".p-1.text-center.border, .border.rounded, .horaire-box, .time-box, [data-horaire]").array()
 
                 if let dirSpan {
@@ -262,6 +287,7 @@ final class IdelisWebScraperService {
                     let rowText = try row.text()
                     isCurrentNotServed = containsNotServedText(text) || containsNotServedText(rowText)
                     if isCurrentNotServed {
+                        hasNotServedInDirection = true
                         notServedTimes.append(contentsOf: extractTimes(from: rowText))
                     }
                     let parsedDir = parseDirectionAndQuai(text)
@@ -270,45 +296,90 @@ final class IdelisWebScraperService {
                     if timeBoxes.isEmpty { continue }
                 }
 
-                for box in timeBoxes {
-                    let boxText = try box.text().trimmingCharacters(in: .whitespacesAndNewlines)
-                    let dataHoraire = try box.attr("data-horaire").trimmingCharacters(in: .whitespacesAndNewlines)
-                    let effectiveText = boxText.isEmpty ? dataHoraire : boxText
+                if !timeBoxes.isEmpty {
+                    for box in timeBoxes {
+                        let boxText = try box.text().trimmingCharacters(in: .whitespacesAndNewlines)
+                        let dataHoraire = try box.attr("data-horaire").trimmingCharacters(in: .whitespacesAndNewlines)
 
-                    if containsNotServedText(effectiveText) || isCurrentNotServed {
-                        notServedTimes.append(contentsOf: extractTimes(from: effectiveText))
-                        continue
+                        if containsNotServedText(boxText) || isCurrentNotServed {
+                            hasNotServedInDirection = true
+                            let extracted = extractTimes(from: boxText)
+                            notServedTimes.append(contentsOf: extracted.isEmpty ? extractTimes(from: dataHoraire) : extracted)
+                            continue
+                        }
+
+                        guard !currentDirection.isEmpty else { continue }
+
+                        // Détection temps réel IDENTIQUE à Android (IdelisWebScraperService.kt L561-570)
+                        let hasRealtimeImg = ((try? !box.select("img.img-realtime, img[src*='realtime']").isEmpty()) ?? false)
+                        let isRealTime = box.hasClass("bg-primary")
+                            || box.hasClass("text-white")
+                            || hasRealtimeImg
+
+                        var rawText = boxText.isEmpty ? dataHoraire : boxText
+                        // Cas particulier constaté : image realtime seule sans texte = bus imminent (0 min)
+                        if rawText.isEmpty && isRealTime {
+                            rawText = "Imminent"
+                        }
+
+                        guard !rawText.isEmpty && !containsNotServedText(rawText) else { continue }
+                        let hasValidTime = rawText.range(of: #"\d"#, options: .regularExpression) != nil
+                            || rawText.lowercased().contains("imminent")
+                            || rawText.lowercased().contains("proche")
+                        guard hasValidTime else { continue }
+
+                        let waitMins = computeWaitMinutes(timeText: rawText)
+                        departures.append(IdelisWebDeparture(
+                            lineRef: lineRef,
+                            lineName: lineName,
+                            linePictoUrl: pictoSrc,
+                            direction: currentDirection,
+                            stopQuai: Self.extractQuaiLabel(currentQuai),
+                            timeText: rawText,
+                            isRealTime: isRealTime,
+                            waitMinutes: waitMins
+                        ))
                     }
-
-                    guard !effectiveText.isEmpty else { continue }
-                    let hasClockOrWait = effectiveText.range(of: #"\d"#, options: .regularExpression) != nil
-                        || effectiveText.lowercased().contains("imminent")
-                        || effectiveText.lowercased().contains("proche")
-                    guard hasClockOrWait else { continue }
-
-                    let isRealTime = (try? !box.select(".text-danger, .temps-reel, .realtime, [data-realtime='true'], i.fa-rss, i.fa-wifi").isEmpty()) ?? false
-                        || effectiveText.lowercased().contains("min")
-                        || effectiveText.lowercased().contains("imminent")
-
-                    let waitMins = computeWaitMinutes(timeText: effectiveText)
-                    departures.append(IdelisWebDeparture(
-                        lineRef: lineRef,
-                        lineName: lineName,
-                        linePictoUrl: pictoSrc,
-                        direction: currentDirection.isEmpty ? "Direction \(lineName)" : currentDirection,
-                        stopQuai: currentQuai,
-                        timeText: effectiveText,
-                        isRealTime: isRealTime,
-                        waitMinutes: waitMins
-                    ))
+                } else if containsNotServedText(try row.text()) || isCurrentNotServed {
+                    hasNotServedInDirection = true
+                    notServedTimes.append(contentsOf: extractTimes(from: try row.text()))
                 }
             }
             flushNotServed()
         }
 
-        let notServedMsg: String? = isStopNotServed
-            ? "Certains passages ne desservent pas cet arrêt actuellement."
-            : nil
+        // Fusionner les entrées non desservies d'une même ligne et direction
+        var mergedDict: [String: NotServedEntry] = [:]
+        for entry in rawNotServedEntries {
+            let key = "\(entry.lineRef.uppercased())|\(entry.direction.lowercased())"
+            if let existing = mergedDict[key] {
+                let combinedTimes = Array(Set(existing.times + entry.times)).sorted()
+                mergedDict[key] = NotServedEntry(
+                    lineRef: existing.lineRef,
+                    lineName: existing.lineName,
+                    linePictoUrl: existing.linePictoUrl ?? entry.linePictoUrl,
+                    lineColorHex: existing.lineColorHex,
+                    direction: existing.direction,
+                    times: combinedTimes
+                )
+            } else {
+                mergedDict[key] = entry
+            }
+        }
+        let mergedNotServed = Array(mergedDict.values)
+
+        let notServedMsg: String?
+        if isStopNotServed {
+            if let alert = alertMessage, containsNotServedText(alert) {
+                notServedMsg = alert
+            } else if mergedNotServed.isEmpty {
+                notServedMsg = "Cet arrêt n'est pas desservi actuellement."
+            } else {
+                notServedMsg = nil
+            }
+        } else {
+            notServedMsg = nil
+        }
 
         return IdelisWebMonitoringResult(
             pole: poleName,
@@ -316,7 +387,7 @@ final class IdelisWebScraperService {
             alertMessage: alertMessage,
             isStopNotServed: isStopNotServed && departures.isEmpty,
             notServedMessage: notServedMsg,
-            notServedEntries: notServedEntries
+            notServedEntries: mergedNotServed
         )
     }
 
@@ -328,7 +399,10 @@ final class IdelisWebScraperService {
         formatter.timeZone = parisCalendar.timeZone
         formatter.dateFormat = "HH:mm"
 
-        return webDepartures.enumerated().map { idx, dep in
+        var seenKeys = Set<String>()
+        var results: [DepartureComparison] = []
+
+        for (idx, dep) in webDepartures.enumerated() {
             let waitMins = dep.waitMinutes ?? 0
             let colorHex = IdelisDefaults.lineColorHex(for: dep.lineRef)
             let textHex = IdelisDefaults.contrastTextHex(for: colorHex)
@@ -346,11 +420,15 @@ final class IdelisWebScraperService {
                 clockTime = formatter.string(from: targetDate)
             }
 
+            // Déduplication intelligente par ligne + direction + horaire
+            let dedupKey = "\(dep.lineRef.uppercased())|\(dep.direction.lowercased())|\(clockTime)|\(dep.isRealTime)"
+            guard seenKeys.insert(dedupKey).inserted else { continue }
+
             let quaiLabel = Self.extractQuaiLabel(dep.stopQuai)
             let destWithQuai = dep.direction + (quaiLabel.map { " (\($0))" } ?? "")
 
-            return DepartureComparison(
-                id: "web_\(dep.lineRef)_\(dep.direction)_\(idx)_\(dep.timeText)",
+            results.append(DepartureComparison(
+                id: "web_\(dep.lineRef)_\(dep.direction)_\(idx)_\(clockTime)",
                 lineRef: dep.lineRef,
                 lineName: dep.lineName,
                 destinationName: destWithQuai,
@@ -359,12 +437,19 @@ final class IdelisWebScraperService {
                 aimedDepartureTimeFormatted: clockTime,
                 expectedDepartureTimeFormatted: dep.isRealTime ? clockTime : nil,
                 delayMinutes: 0,
-                status: .onTime,
+                status: dep.isRealTime ? .onTime : .theoreticalOnly,
                 isRealTime: dep.isRealTime,
                 minutesUntilDeparture: waitMins,
                 comparisonLabel: dep.isRealTime ? "Temps réel idelis.fr (direct)" : "Horaire prévu",
                 iconUrl: dep.linePictoUrl
-            )
+            ))
+        }
+
+        return results.sorted { lhs, rhs in
+            if lhs.minutesUntilDeparture != rhs.minutesUntilDeparture {
+                return lhs.minutesUntilDeparture < rhs.minutesUntilDeparture
+            }
+            return lhs.lineRef.localizedStandardCompare(rhs.lineRef) == .orderedAscending
         }
     }
 
@@ -417,6 +502,19 @@ final class IdelisWebScraperService {
                 }
             }
 
+            if lineRefs.isEmpty {
+                let badges = try item.select(".badge, .ligne-badge, .picto-text")
+                for badge in badges.array() {
+                    let code = try badge.text()
+                        .replacingOccurrences(of: "(?i)^ligne\\s+", with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .uppercased()
+                    if !code.isEmpty && code.count <= 6 && !lineRefs.contains(code) {
+                        lineRefs.append(code)
+                    }
+                }
+            }
+
             let titleEl = try item.select(".alert-title, .title, h1, h2, h3, h4, h5, strong").first()
             let rawTitle = try titleEl?.text().trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let dateEl = try item.select(".alert-date, .date, time, .text-muted, small").first()
@@ -425,7 +523,7 @@ final class IdelisWebScraperService {
             let descParagraphs = try item.select(".alert-description, .alert-body, .alert-text, .description, p").array()
                 .compactMap { try? $0.text().trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty && $0 != rawTitle && $0 != dateText }
-            let description = descParagraphs.joined(separator: "\n")
+            let description = Array(Set(descParagraphs)).joined(separator: "\n")
 
             let title = rawTitle.isEmpty
                 ? (description.split(separator: "\n").first.map { String($0.prefix(90)) } ?? "Perturbation réseau Idelis")

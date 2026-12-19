@@ -42,10 +42,11 @@ struct StopPickerSheet: View {
                                     .controlSize(.small)
                             } else {
                                 Image(systemName: "location.fill")
-                                    .foregroundStyle(IdelisThemeColors.primaryGreen)
+                                    .foregroundStyle(IdelisPalette.primaryGreen)
                             }
                             Text("Arrêt le plus proche (GPS)")
-                                .fontWeight(.semibold)
+                                .font(IdelisFont.title(15, weight: .semibold))
+                                .foregroundStyle(IdelisPalette.primaryGreen)
                         }
                     }
 
@@ -83,7 +84,7 @@ struct StopPickerSheet: View {
                                         }
                                         Spacer()
                                         Image(systemName: "arrow.up.right.circle")
-                                            .foregroundStyle(IdelisThemeColors.primaryGreen)
+                                            .foregroundStyle(IdelisPalette.primaryGreen)
                                     }
                                 }
                             }
@@ -138,11 +139,11 @@ struct StopPickerSheet: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stop.stopName)
-                            .font(.body.weight(isSelected ? .bold : .regular))
+                            .font(IdelisFont.title(15.5, weight: isSelected ? .bold : .medium))
                             .foregroundStyle(.primary)
                         if let desc = stop.stopDesc {
                             Text(desc)
-                                .font(.caption)
+                                .font(IdelisFont.body(12))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -150,7 +151,7 @@ struct StopPickerSheet: View {
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark")
-                            .foregroundStyle(IdelisThemeColors.primaryGreen)
+                            .foregroundStyle(IdelisPalette.primaryGreen)
                     }
                 }
             }

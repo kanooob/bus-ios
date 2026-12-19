@@ -35,6 +35,7 @@ final class TransitBoardViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var isDeparturesLoading = false
     @Published var departuresErrorMessage: String?
+    @Published var isTheoreticalFallback = false
     @Published var statusMessage = ""
     @Published var lastUpdatedFormatted = ""
     @Published var secondsUntilRefresh: Int
@@ -105,6 +106,9 @@ final class TransitBoardViewModel: ObservableObject {
             Task {
                 await repository.syncRoutesAndIcons()
                 self.allStops = prefs.savedStops
+                if !GtfsScheduleIndex.shared.hasData {
+                    _ = await repository.syncGtfsArchive()
+                }
                 await refreshDepartures()
                 await refreshTrafficAlerts()
             }
@@ -149,6 +153,9 @@ final class TransitBoardViewModel: ObservableObject {
         welcomeState.stopsDone = true
         welcomeState.progress = 0.55
         welcomeState.currentStepText = "Horaires complets (GTFS)..."
+        let gtfsReport = await repository.syncGtfsArchive()
+        self.gtfsSyncReport = gtfsReport
+        self.activePeriod = gtfsReport.activePeriod
         welcomeState.gtfsDone = true
         welcomeState.progress = 0.78
         welcomeState.currentStepText = "Chargement des prochains passages en direct..."
@@ -178,8 +185,13 @@ final class TransitBoardViewModel: ObservableObject {
         departuresErrorMessage = nil
 
         let result = await repository.fetchDepartures(for: selectedStop)
-        self.departures = result.departures
-        self.availableLines = Array(Set(result.departures.map { $0.lineRef })).sorted()
+        // Normalement UNIQUEMENT temps réel ; horaires théoriques uniquement si idelis ne répond pas / timeout
+        let displayed = result.isTheoreticalFallback
+            ? result.departures
+            : result.departures.filter { $0.isRealTime }
+        self.departures = displayed
+        self.isTheoreticalFallback = result.isTheoreticalFallback
+        self.availableLines = Array(Set(displayed.map { $0.lineRef })).sorted()
         applyLineFilter()
 
         self.isStopNotServed = result.isStopNotServed
@@ -190,7 +202,7 @@ final class TransitBoardViewModel: ObservableObject {
             self.departuresErrorMessage = result.errorMessage
         }
 
-        recapManager.recordDeparturesObserved(stop: selectedStop, departures: result.departures)
+        recapManager.recordDeparturesObserved(stop: selectedStop, departures: displayed.filter { $0.isRealTime })
         refreshRecapState()
 
         let formatter = DateFormatter()

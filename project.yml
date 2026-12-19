@@ -30,19 +30,24 @@ targets:
     sources:
       - path: MonFebus
       - path: Shared
+      - path: Resources/Assets.xcassets
     resources:
-      - path: Resources
+      - path: Resources/exo_2.ttf
+      - path: Resources/ubuntu.ttf
     dependencies:
       - package: SwiftSoup
       - package: ZIPFoundation
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
       path: MonFebus/Info.plist
       properties:
         CFBundleDisplayName: Mon Fébus
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UILaunchScreen:
-          UIColorName: LaunchBackground
+        UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: "Mon Fébus utilise votre position pour trouver l'arrêt Idelis le plus proche."
         UIAppFonts:
           - exo_2.ttf

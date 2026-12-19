@@ -11,6 +11,7 @@ struct DeparturesResult {
     var notServedEntries: [NotServedEntry] = []
     var isError: Bool = false
     var errorMessage: String?
+    var isTheoreticalFallback: Bool = false
 }
 
 struct NearestStopResolution {
@@ -41,7 +42,17 @@ final class IdelisRepository {
     func resolveLineIconUrl(lineRef: String) -> String? {
         let upper = lineRef.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !upper.isEmpty else { return nil }
-        return lineIconsMap[upper] ?? lineIconsMap[upper.replacingOccurrences(of: "LIGNE ", with: "")]
+        let stripped = upper.replacingOccurrences(of: "LIGNE ", with: "")
+        if let direct = lineIconsMap[upper] ?? lineIconsMap[stripped] {
+            return direct
+        }
+        if stripped == "FÉBUS" || stripped == "FEBUS" {
+            return lineIconsMap["F"] ?? lineIconsMap["FEBUS"]
+        }
+        if stripped == "COXITIS" {
+            return lineIconsMap["COXI"] ?? lineIconsMap["COXITIS"]
+        }
+        return nil
     }
 
     func syncRoutesAndIcons() async {
@@ -92,47 +103,69 @@ final class IdelisRepository {
 
         do {
             let monitoring = try await webScraper.getStopMonitoring(poleName: poleName)
-            var comparisons = webScraper.convertToDepartureComparisons(monitoring.departures, poleName: poleName)
-            comparisons = comparisons.map { dep in
-                var copy = dep
-                if copy.iconUrl == nil {
-                    copy.iconUrl = resolveLineIconUrl(lineRef: dep.lineRef)
-                }
-                return copy
-            }
-            comparisons.sort { $0.minutesUntilDeparture < $1.minutesUntilDeparture }
+            let allComparisons = webScraper.convertToDepartureComparisons(monitoring.departures, poleName: poleName)
 
-            if monitoring.isStopNotServed && comparisons.isEmpty {
+            // Afficher UNIQUEMENT les bus en temps réel (enrichis du retard calculé via GTFS théorique)
+            let liveOnly = allComparisons.filter { $0.isRealTime }.map { dep in
+                enrichWithGtfsDelay(dep, stopName: stop.stopName)
+            }
+
+            if monitoring.isStopNotServed && liveOnly.isEmpty {
                 return DeparturesResult(
                     departures: [],
                     isOfflineFallback: false,
                     statusMessage: monitoring.notServedMessage ?? "Arrêt non desservi",
                     isStopNotServed: true,
                     notServedMessage: monitoring.notServedMessage,
-                    notServedEntries: monitoring.notServedEntries
+                    notServedEntries: monitoring.notServedEntries,
+                    isTheoreticalFallback: false
                 )
             }
 
-            let status = comparisons.isEmpty
-                ? "Aucun passage imminent trouvé pour \(stop.stopName)"
-                : "Temps réel idelis.fr • \(comparisons.count) passage(s)"
+            let status = liveOnly.isEmpty
+                ? "Aucun passage en direct actuellement pour \(stop.stopName)"
+                : "Temps réel idelis.fr • \(liveOnly.count) passage(s)"
 
             return DeparturesResult(
-                departures: comparisons,
+                departures: liveOnly,
                 isOfflineFallback: false,
                 statusMessage: status,
                 isStopNotServed: false,
                 notServedMessage: monitoring.notServedMessage,
-                notServedEntries: monitoring.notServedEntries
+                notServedEntries: monitoring.notServedEntries,
+                isTheoreticalFallback: false
             )
         } catch {
-            // Fallback SIRI SOAP si l'endpoint web échoue
+            // 1. Fallback SIRI SOAP (uniquement temps réel + calcul retard GTFS)
             if let siriVisits = try? await siriService.getStopMonitoring(stopId: poleName), !siriVisits.isEmpty {
                 let comparisons = convertSiriToComparisons(siriVisits)
+                    .filter { $0.isRealTime }
+                    .map { enrichWithGtfsDelay($0, stopName: stop.stopName) }
+                if !comparisons.isEmpty {
+                    return DeparturesResult(
+                        departures: comparisons,
+                        isOfflineFallback: false,
+                        statusMessage: "Temps réel SIRI • \(comparisons.count) passage(s)",
+                        isTheoreticalFallback: false
+                    )
+                }
+            }
+
+            // 2. Fallback théorique (GTFS) UNIQUEMENT car idelis ne répond pas ou met trop de temps
+            let isTimeout = (error as? URLError)?.code == .timedOut
+            let reason = isTimeout
+                ? "Idelis met trop de temps à répondre. Horaires théoriques (GTFS) affichés."
+                : "Idelis ne répond pas actuellement. Horaires théoriques (GTFS) affichés."
+
+            let theoretical = GtfsScheduleIndex.shared.upcomingTheoreticalDepartures(for: stop)
+            if !theoretical.isEmpty {
                 return DeparturesResult(
-                    departures: comparisons,
-                    isOfflineFallback: false,
-                    statusMessage: "Temps réel SIRI • \(comparisons.count) passage(s)"
+                    departures: theoretical,
+                    isOfflineFallback: true,
+                    statusMessage: reason,
+                    isError: false,
+                    errorMessage: nil,
+                    isTheoreticalFallback: true
                 )
             }
 
@@ -141,9 +174,78 @@ final class IdelisRepository {
                 isOfflineFallback: true,
                 statusMessage: "Connexion impossible : \(error.localizedDescription)",
                 isError: true,
-                errorMessage: error.localizedDescription
+                errorMessage: isTimeout
+                    ? "Idelis met trop de temps à répondre et aucun horaire GTFS n'est en cache."
+                    : "Idelis ne répond pas : \(error.localizedDescription)",
+                isTheoreticalFallback: false
             )
         }
+    }
+
+    private func enrichWithGtfsDelay(_ dep: DepartureComparison, stopName: String) -> DepartureComparison {
+        var iconUrl = dep.iconUrl
+        if iconUrl == nil {
+            iconUrl = resolveLineIconUrl(lineRef: dep.lineRef)
+        }
+
+        let expectedClock = dep.expectedDepartureTimeFormatted ?? dep.aimedDepartureTimeFormatted
+        guard let match = GtfsScheduleIndex.shared.matchDelay(
+            lineRef: dep.lineRef,
+            direction: dep.destinationName,
+            stopName: stopName,
+            expectedClockTime: expectedClock
+        ) else {
+            return DepartureComparison(
+                id: dep.id,
+                lineRef: dep.lineRef,
+                lineName: dep.lineName,
+                destinationName: dep.destinationName,
+                routeColorHex: dep.routeColorHex,
+                routeTextColorHex: dep.routeTextColorHex,
+                aimedDepartureTimeFormatted: dep.aimedDepartureTimeFormatted,
+                expectedDepartureTimeFormatted: dep.expectedDepartureTimeFormatted,
+                delayMinutes: dep.delayMinutes,
+                status: dep.status,
+                isRealTime: dep.isRealTime,
+                minutesUntilDeparture: dep.minutesUntilDeparture,
+                comparisonLabel: dep.comparisonLabel,
+                iconUrl: iconUrl,
+                isDelayIndeterminate: dep.isDelayIndeterminate,
+                rawDelayMinutes: dep.rawDelayMinutes,
+                hasRealGtfsMatch: false
+            )
+        }
+
+        let diffLabel: String
+        if match.isDelayIndeterminate {
+            diffLabel = "Écart non déterminé"
+        } else if match.delayMinutes > 0 {
+            diffLabel = "+\(match.delayMinutes) min"
+        } else if match.delayMinutes < 0 {
+            diffLabel = "\(match.delayMinutes) min"
+        } else {
+            diffLabel = "À l'heure"
+        }
+
+        return DepartureComparison(
+            id: dep.id,
+            lineRef: dep.lineRef,
+            lineName: dep.lineName,
+            destinationName: dep.destinationName,
+            routeColorHex: dep.routeColorHex,
+            routeTextColorHex: dep.routeTextColorHex,
+            aimedDepartureTimeFormatted: match.aimedTimeFormatted,
+            expectedDepartureTimeFormatted: expectedClock,
+            delayMinutes: match.delayMinutes,
+            status: match.status,
+            isRealTime: dep.isRealTime,
+            minutesUntilDeparture: dep.minutesUntilDeparture,
+            comparisonLabel: "\(match.aimedTimeFormatted) GTFS → \(expectedClock) Temps réel [\(diffLabel)]",
+            iconUrl: iconUrl,
+            isDelayIndeterminate: match.isDelayIndeterminate,
+            rawDelayMinutes: match.rawDelayMinutes,
+            hasRealGtfsMatch: true
+        )
     }
 
     private func resolvePoleName(for stop: GtfsStop) -> String {
@@ -242,12 +344,44 @@ final class IdelisRepository {
         }
 
         let dist = userLocation.distance(from: CLLocation(latitude: closest.stopLat, longitude: closest.stopLon))
-        if let webMatches = try? await searchStops(query: closest.stopName), let best = webMatches.first {
+        if let webMatches = try? await searchStops(query: closest.stopName),
+           let best = selectMostSimilarWebStop(targetName: closest.stopName, candidates: webMatches) {
             let saved = saveWebStop(best, lat: closest.stopLat, lon: closest.stopLon)
             return NearestStopResolution(stop: saved, distanceMeters: dist, matchedViaWebSearch: true)
         }
 
         return NearestStopResolution(stop: closest, distanceMeters: dist, matchedViaWebSearch: false)
+    }
+
+    private func normalizeForSearch(_ text: String) -> String {
+        text.folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9\s]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func selectMostSimilarWebStop(targetName: String, candidates: [IdelisWebStop]) -> IdelisWebStop? {
+        guard !candidates.isEmpty else { return nil }
+        let targetNorm = normalizeForSearch(targetName)
+        let targetTokens = Set(targetNorm.split(separator: " ").map(String.init))
+
+        return candidates.max { a, b in
+            scoreStop(candidate: a, targetNorm: targetNorm, targetTokens: targetTokens)
+                < scoreStop(candidate: b, targetNorm: targetNorm, targetTokens: targetTokens)
+        }
+    }
+
+    private func scoreStop(candidate: IdelisWebStop, targetNorm: String, targetTokens: Set<String>) -> Int {
+        let candNorm = normalizeForSearch(candidate.name)
+        if candNorm == targetNorm { return 1000 }
+        let candTokens = Set(candNorm.split(separator: " ").map(String.init))
+        let overlap = targetTokens.intersection(candTokens).count
+        var score = overlap * 10
+        if candNorm.contains(targetNorm) || targetNorm.contains(candNorm) {
+            score += 25
+        }
+        return score
     }
 
     // MARK: - Route Stops Detail
@@ -362,23 +496,16 @@ final class IdelisRepository {
                 return GtfsSyncReport(success: false, errorMessage: "HTTP \(http.statusCode)")
             }
 
-            let tempZip = FileManager.default.temporaryDirectory.appendingPathComponent("idelis_gtfs.zip")
-            try data.write(to: tempZip)
-
-            let archive = try Archive(url: tempZip, accessMode: .read)
-            let files = archive.map { $0.path.split(separator: "/").last.map(String.init) ?? $0.path }
-                .filter { $0.hasSuffix(".txt") }
-
+            let parsed = GtfsScheduleIndex.shared.updateFromZipData(data)
             prefs.lastGtfsSyncTimestamp = Date().timeIntervalSince1970
-            try? FileManager.default.removeItem(at: tempZip)
 
             return GtfsSyncReport(
-                stopsCount: prefs.savedStops.count,
-                routesCount: max(cachedRoutes.count, IdelisDefaults.initialRoutes.count),
+                stopsCount: parsed.stopsCount > 0 ? parsed.stopsCount : prefs.savedStops.count,
+                routesCount: parsed.routesCount > 0 ? parsed.routesCount : max(cachedRoutes.count, IdelisDefaults.initialRoutes.count),
                 tripsCount: 0,
                 stopTimesCount: 0,
                 activePeriod: currentDefaultPeriod(),
-                downloadedFiles: files,
+                downloadedFiles: parsed.files,
                 success: true,
                 sourceUsed: "Direct"
             )

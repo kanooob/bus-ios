@@ -158,6 +158,12 @@ struct TransitBoardView: View {
                         .padding(.vertical, 8)
                 }
 
+                if viewModel.isTheoreticalFallback {
+                    theoreticalFallbackBanner
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+
                 if viewModel.isStopNotServed || !viewModel.notServedEntries.isEmpty {
                     notServedCard
                         .padding(.horizontal, 16)
@@ -178,6 +184,35 @@ struct TransitBoardView: View {
         .refreshable {
             await viewModel.refreshDepartures()
         }
+    }
+
+    private var theoreticalFallbackBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "clock.badge.exclamationmark")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Horaires théoriques affichés")
+                    .font(IdelisFont.title(13.5, weight: .semibold))
+                    .foregroundStyle(IdelisPalette.onSurface(dark: isDark))
+                Text(viewModel.statusMessage)
+                    .font(IdelisFont.body(11.5))
+                    .foregroundStyle(IdelisPalette.onSurfaceVariant(dark: isDark))
+            }
+            Spacer()
+            Button("Réessayer") {
+                Task { await viewModel.refreshDepartures() }
+            }
+            .font(IdelisFont.label(12, weight: .bold))
+            .foregroundStyle(IdelisPalette.primaryGreen)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(isDark ? 0.16 : 0.12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.orange.opacity(0.4), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -228,10 +263,10 @@ struct TransitBoardView: View {
             Image(systemName: "bus")
                 .font(.system(size: 40))
                 .foregroundStyle(IdelisPalette.onSurfaceVariant(dark: isDark).opacity(0.6))
-            Text("Aucun passage imminent")
+            Text("Aucun passage en direct")
                 .font(IdelisFont.title(17, weight: .semibold))
                 .foregroundStyle(IdelisPalette.onSurface(dark: isDark))
-            Text("Tirez vers le bas pour actualiser ou changez d'arrêt.")
+            Text("Seuls les bus en temps réel sont affichés. Tirez vers le bas pour actualiser ou changez d'arrêt.")
                 .font(IdelisFont.body(13))
                 .foregroundStyle(IdelisPalette.onSurfaceVariant(dark: isDark))
                 .multilineTextAlignment(.center)

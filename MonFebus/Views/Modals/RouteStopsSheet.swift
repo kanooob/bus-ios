@@ -67,15 +67,15 @@ struct RouteStopsSheet: View {
             )
             VStack(alignment: .leading, spacing: 2) {
                 Text(detail.lineLabel)
-                    .font(.headline)
+                    .font(IdelisFont.title(17, weight: .semibold))
                 Text("Direction \(detail.terminusName)")
-                    .font(.subheadline)
+                    .font(IdelisFont.body(13.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let remaining = detail.stopsRemainingToTerminus {
                     Text("\(remaining) arrêt(s) jusqu'au terminus")
-                        .font(.caption)
-                        .foregroundStyle(IdelisThemeColors.primaryGreen)
+                        .font(IdelisFont.label(12, weight: .semibold))
+                        .foregroundStyle(IdelisPalette.primaryGreen)
                 }
             }
             Spacer()

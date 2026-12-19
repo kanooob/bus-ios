@@ -51,25 +51,25 @@ struct TrafficInfoSheet: View {
                             }
 
                             Text(alert.title)
-                                .font(.headline)
+                                .font(IdelisFont.title(16, weight: .semibold))
 
                             if !alert.publishedDate.isEmpty {
                                 Text(alert.publishedDate)
-                                    .font(.caption)
+                                    .font(IdelisFont.body(12))
                                     .foregroundStyle(.secondary)
                             }
 
                             if !alert.messageText.isEmpty {
                                 Text(alert.messageText)
-                                    .font(.subheadline)
+                                    .font(IdelisFont.body(13.5))
                                     .foregroundStyle(.secondary)
                             }
 
                             if let link = alert.deviationLink, let url = URL(string: link) {
                                 Link(destination: url) {
                                     Label("Voir le plan / la déviation", systemImage: "arrow.up.right.square")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(IdelisThemeColors.primaryGreen)
+                                        .font(IdelisFont.label(12.5, weight: .bold))
+                                        .foregroundStyle(IdelisPalette.primaryGreen)
                                 }
                                 .padding(.top, 2)
                             }
