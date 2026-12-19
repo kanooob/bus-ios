@@ -1,6 +1,5 @@
 import Foundation
 import CoreLocation
-import ZIPFoundation
 
 struct DeparturesResult {
     let departures: [DepartureComparison]
@@ -157,7 +156,12 @@ final class IdelisRepository {
                 ? "Idelis met trop de temps à répondre. Horaires théoriques (GTFS) affichés."
                 : "Idelis ne répond pas actuellement. Horaires théoriques (GTFS) affichés."
 
-            let theoretical = GtfsScheduleIndex.shared.upcomingTheoreticalDepartures(for: stop)
+            let theoretical = GtfsScheduleIndex.shared.upcomingTheoreticalDepartures(
+                for: stop,
+                iconUrlResolver: { [weak self] lineRef in
+                    self?.resolveLineIconUrl(lineRef: lineRef)
+                }
+            )
             if !theoretical.isEmpty {
                 return DeparturesResult(
                     departures: theoretical,

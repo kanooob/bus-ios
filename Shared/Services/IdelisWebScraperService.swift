@@ -311,7 +311,7 @@ final class IdelisWebScraperService {
                         guard !currentDirection.isEmpty else { continue }
 
                         // Détection temps réel IDENTIQUE à Android (IdelisWebScraperService.kt L561-570)
-                        let hasRealtimeImg = ((try? !box.select("img.img-realtime, img[src*='realtime']").isEmpty()) ?? false)
+                        let hasRealtimeImg = (try? box.select("img.img-realtime, img[src*='realtime']").isEmpty()) == false
                         let isRealTime = box.hasClass("bg-primary")
                             || box.hasClass("text-white")
                             || hasRealtimeImg
@@ -340,9 +340,12 @@ final class IdelisWebScraperService {
                             waitMinutes: waitMins
                         ))
                     }
-                } else if containsNotServedText(try row.text()) || isCurrentNotServed {
-                    hasNotServedInDirection = true
-                    notServedTimes.append(contentsOf: extractTimes(from: try row.text()))
+                } else {
+                    let rowText = try row.text()
+                    if containsNotServedText(rowText) || isCurrentNotServed {
+                        hasNotServedInDirection = true
+                        notServedTimes.append(contentsOf: extractTimes(from: rowText))
+                    }
                 }
             }
             flushNotServed()

@@ -235,7 +235,11 @@ final class GtfsScheduleIndex {
 
     // MARK: - Theoretical Fallback Departures
 
-    func upcomingTheoreticalDepartures(for stop: GtfsStop, limit: Int = 20) -> [DepartureComparison] {
+    func upcomingTheoreticalDepartures(
+        for stop: GtfsStop,
+        limit: Int = 20,
+        iconUrlResolver: (String) -> String? = { _ in nil }
+    ) -> [DepartureComparison] {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = parisTimeZone
         let now = Date()
@@ -274,7 +278,7 @@ final class GtfsScheduleIndex {
                 isRealTime: false,
                 minutesUntilDeparture: wait,
                 comparisonLabel: "Horaire théorique (GTFS)",
-                iconUrl: IdelisRepository.shared.resolveLineIconUrl(lineRef: entry.lineRef)
+                iconUrl: iconUrlResolver(entry.lineRef)
             ))
             if results.count >= limit { break }
         }

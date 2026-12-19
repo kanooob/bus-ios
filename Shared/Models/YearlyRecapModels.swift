@@ -83,7 +83,7 @@ struct YearComparisonSummary: Equatable {
     let openingsPercentChange: Int?
     let previousFavoriteStop: RankedStopStat?
     let currentFavoriteStop: RankedStopStat?
-    let stopChanged: BooleanLiteralType
+    let stopChanged: Bool
     let previousFavoriteLine: RankedLineStat?
     let currentFavoriteLine: RankedLineStat?
     let lineChanged: Bool
