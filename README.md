@@ -1,6 +1,6 @@
-# Mon Fébus — Version iOS (v4.2.1)
+# Mon Fébus — Version iOS (v1.0.0)
 
-Portage iOS (SwiftUI, iOS 17+) aligné à parité complète sur `bus-main` (`4.2.1`, build `18`) pour le réseau de transport **Idelis** (Pau Béarn Pyrénées).
+Portage iOS (SwiftUI, iOS 17+) inspiré de `bus-main` (`4.2.1`) pour le réseau de transport **Idelis** (Pau Béarn Pyrénées), avec une numérotation de version propre à iOS (`1.0.0`, build `1`).
 
 ## Identité visuelle & fonctionnalités
 
