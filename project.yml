@@ -34,6 +34,7 @@ targets:
     resources:
       - path: Resources/exo_2.ttf
       - path: Resources/ubuntu.ttf
+      - path: Resources/gong_pi_ton_bus.mp3
     dependencies:
       - package: SwiftSoup
       - package: ZIPFoundation
