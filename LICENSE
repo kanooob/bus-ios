@@ -1,0 +1,42 @@
+MIT License
+
+Copyright (c) 2026 kanooob, Galaxie_s9
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## Mentions tierces & attributions
+
+Les ressources suivantes incluses ou utilisées par l'application ne sont pas couvertes par la licence MIT ci-dessus et restent soumises à leurs licences et droits d'auteur respectifs :
+
+- **Polices de caractères** :
+  - **Exo 2** (`Resources/exo_2.ttf`) — SIL Open Font License 1.1 (Natanael Gama / Google Fonts).
+  - **Ubuntu** (`Resources/ubuntu.ttf`) — Ubuntu Font Licence 1.0 (Canonical Ltd.).
+- **Logo et icônes de lignes** :
+  - Logo de l'application (`Resources/Assets.xcassets/Logo.imageset/logo.png`, `AppIcon.appiconset`).
+  - Icône de la ligne spéciale **Ovaligne** (`Resources/Assets.xcassets/OvaligneIcon.imageset/ovaligne.png`) et pictogrammes officiels du réseau Idelis.
+  - Icône vectorielle bus (`lucide-bus-front`) — ISC License (Lucide Icons).
+- **Effet sonore** :
+  - Klaxon bus (`Resources/gong_pi_ton_bus.mp3`) — droits réservés à son auteur d'origine.
+- **Bibliothèques Swift tierces** :
+  - **SwiftSoup** — MIT License (https://github.com/scinfu/SwiftSoup).
+  - **ZIPFoundation** — MIT License (https://github.com/weichsel/ZIPFoundation).
+- **Données de transport** :
+  - Données temps réel et horaires théoriques (GTFS) fournis par le réseau **Idelis** / Pau Béarn Pyrénées Mobilités (OpenData Idelis).
